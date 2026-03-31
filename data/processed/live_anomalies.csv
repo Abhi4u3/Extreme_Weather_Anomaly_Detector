@@ -1,0 +1,15 @@
+district,temp,humidity,pressure,rain,temp_anomaly,humidity_anomaly,pressure_anomaly,rain_anomaly,timestamp
+Thiruvananthapuram,26.5,83,1009.4,0.0,False,False,False,False,2025-11-17T21:00
+Kollam,26.1,83,1009.4,0.0,False,False,False,False,2025-11-17T21:00
+Pathanamthitta,24.5,93,1009.5,0.0,False,False,False,False,2025-11-17T21:00
+Alappuzha,27.0,83,1009.3,0.0,False,False,False,False,2025-11-17T21:00
+Kottayam,25.4,95,1009.4,0.2,False,False,False,False,2025-11-17T21:00
+Idukki,23.4,92,1010.5,0.0,False,False,False,False,2025-11-17T21:00
+Ernakulam,27.2,83,1009.3,0.0,False,False,False,False,2025-11-17T21:00
+Thrissur,25.1,90,1009.5,0.0,False,True,False,False,2025-11-17T21:00
+Palakkad,25.0,73,1010.0,0.0,False,False,False,False,2025-11-17T21:00
+Malappuram,24.2,93,1009.8,0.0,False,False,False,False,2025-11-17T21:00
+Kozhikode,26.6,84,1009.7,0.0,False,False,False,False,2025-11-17T21:00
+Wayanad,19.9,86,1012.6,0.0,False,False,False,False,2025-11-17T21:00
+Kannur,28.0,80,1009.7,0.0,False,False,False,False,2025-11-17T21:00
+Kasaragod,27.0,85,1010.0,0.0,False,False,False,False,2025-11-17T21:00

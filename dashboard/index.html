@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Kerala — Extreme Weather Anomaly Dashboard</title>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+:root {
+  --bg:#0f1724; 
+  --card:#0b1220;
+  --accent:#ff6b6b; 
+  --muted:#94a3b8;
+  --good:#10b981; 
+  --warn:#f59e0b;
+  --glass: rgba(255,255,255,0.03);
+}
+
+* { box-sizing:border-box; font-family:Inter, system-ui; }
+body {
+  margin:0;
+  background:linear-gradient(180deg,#041022,#07162a);
+  color:#e6eef8;
+}
+.container { max-width:1100px; margin:28px auto; padding:20px; }
+
+header { display:flex; justify-content:space-between; align-items:center; }
+.controls { display:flex; gap:10px; }
+
+select,button {
+  padding:8px 12px;
+  border-radius:8px;
+  border:1px solid #ffffff15;
+  background:#0b1220;
+  color:white;
+  cursor:pointer;
+}
+
+.grid {
+  display:grid;
+  grid-template-columns:repeat(3,1fr);
+  gap:12px;
+  margin-top:20px;
+}
+
+.card {
+  padding:14px;
+  border-radius:12px;
+  background:var(--card);
+  border:1px solid #ffffff08;
+  box-shadow:0 6px 20px #0004;
+}
+
+.metric { font-size:20px; font-weight:700; margin:4px 0; }
+
+.badge {
+  padding:6px 8px;
+  border-radius:999px;
+  font-size:11px;
+}
+.badge.good { background:#10b98120; color:var(--good); }
+.badge.warn { background:#f59e0b20; color:var(--warn); }
+.badge.danger { background:#ff6b6b20; color:var(--accent); }
+
+.timeline { padding:10px; border-radius:10px; margin-top:20px; background:var(--glass); }
+
+.small { font-size:12px; color:var(--muted); }
+
+/* POPUP */
+#popup {
+  position:fixed;
+  top:50%; left:50%;
+  transform:translate(-50%,-50%);
+  width:340px;
+  padding:20px;
+  background:#0f172a;
+  border-radius:12px;
+  border:1px solid #1e293b;
+  box-shadow:0 0 35px #0008;
+  display:none;
+  z-index:9999;
+}
+</style>
+</head>
+
+<body>
+<div class="container">
+
+<header>
+  <div>
+    <h1>Kerala — Extreme Weather Anomaly Dashboard</h1>
+    <div class="small">14 districts | Z-score + ML anomalies + Forecast</div>
+  </div>
+
+  <div class="controls">
+    <select id="districtSelect"><option value="ALL">All Districts</option></select>
+    <button id="refreshBtn">Refresh</button>
+    <button id="serveExampleBtn">Use Example</button>
+  </div>
+</header>
+
+<section class="grid" id="cards"></section>
+
+<section class="card timeline">
+  <h3>Temperature Timeline (Demo)</h3>
+  <canvas id="timelineChart" height="120"></canvas>
+</section>
+
+<section class="card" style="margin-top:15px">
+  <h3>Live anomaly table</h3>
+  <div id="tableWrap" class="small"></div>
+</section>
+
+</div>
+
+<!-- POPUP -->
+<div id="popup">
+  <h3 id="popTitle"></h3>
+  <div id="popContent" class="small"></div>
+
+  <button onclick="closePopup()" style="
+    margin-top:15px;padding:8px 12px;background:#1e293b;
+    border:1px solid #334155;border-radius:8px;color:white;cursor:pointer;">
+    Close
+  </button>
+</div>
+
+<script>
+const LIVE_CSV = "../data/processed/live_anomalies.csv";
+const LIVE_CSV_ML = "../data/processed/live_anomalies_iforest.csv";
+
+let latestData = null;
+
+/* ---------- CSV Parser ---------- */
+function parseCSV(txt){
+  const lines = txt.trim().split(/\r?\n/);
+  const headers = lines.shift().split(",");
+  return lines.map(l=>{
+    const cols = l.split(",");
+    const o = {};
+    headers.forEach((h,i)=> o[h] = cols[i]);
+    return o;
+  });
+}
+
+function coerce(r){
+  return {
+    district:r.district,
+    temp:+r.temp,
+    humidity:+r.humidity,
+    pressure:+r.pressure,
+    rain:+r.rain,
+
+    temp_anomaly:r.temp_anomaly==="True",
+    humidity_anomaly:r.humidity_anomaly==="True",
+    pressure_anomaly:r.pressure_anomaly==="True",
+    rain_anomaly:r.rain_anomaly==="True",
+
+    ml_anomaly:r.ml_anomaly==="True",
+    ml_score:+(r.ml_score || 0),
+
+    timestamp:r.timestamp,
+  };
+}
+
+async function loadZCSV(){
+  try{
+    let r=await fetch(LIVE_CSV);
+    if(!r.ok) throw "x";
+    return parseCSV(await r.text()).map(coerce);
+  }catch{return null;}
+}
+
+async function loadMLCSV(){
+  try{
+    let r=await fetch(LIVE_CSV_ML);
+    if(!r.ok) throw "x";
+    return parseCSV(await r.text()).map(coerce);
+  }catch{return null;}
+}
+
+/* ---------- Build Cards ---------- */
+function buildCards(data){
+  const wrap = document.querySelector("#cards");
+  wrap.innerHTML = "";
+
+  data.sort((a,b)=> a.district.localeCompare(b.district));
+
+  data.forEach(d=>{
+    const zAn = d.temp_anomaly || d.humidity_anomaly || d.pressure_anomaly || d.rain_anomaly;
+    const mlAn = d.ml_anomaly;
+
+    let badge="good", text="NORMAL";
+    if(mlAn){ badge="danger"; text="ML ANOMALY"; }
+    else if(zAn){ badge="warn"; text="Z-WARN"; }
+
+    const c = document.createElement("div");
+    c.className="card";
+
+    c.innerHTML = `
+      <h3>${d.district}
+        <span class="badge ${badge}" style="float:right">${text}</span>
+      </h3>
+      <div class="metric">${d.temp}°C</div>
+      <div class="small">
+        Humidity: ${d.humidity}% | Pressure: ${d.pressure} hPa | Rain: ${d.rain} mm <br>
+        ML Score: ${d.ml_score}
+      </div>
+
+      <button class="predict" data-d="${d.district}" style="
+        margin-top:12px;padding:6px 10px;background:#1e293b;
+        border:1px solid #334155;border-radius:6px;color:white;cursor:pointer;">
+        Predict Tomorrow
+      </button>
+    `;
+
+    wrap.appendChild(c);
+  });
+}
+
+/* ---------- Timeline ---------- */
+let timelineChart=null;
+function buildTimeline(data, district="ALL"){
+  const ctx=document.getElementById("timelineChart").getContext("2d");
+  const base = (district==="ALL") ? data[0] : data.find(x=>x.district===district);
+
+  const labels=[...Array(24).keys()].map(h=>`${h}h`);
+  const temps=labels.map((_,i)=> base.temp + Math.sin(i/3)*0.8);
+
+  if(timelineChart) timelineChart.destroy();
+
+  timelineChart=new Chart(ctx,{
+    type:"line",
+    data:{labels, datasets:[{label:"Temp", data:temps, fill:true, tension:.3}]},
+    options:{plugins:{legend:{display:false}}}
+  });
+}
+
+/* ---------- Alert Logic ---------- */
+function detectAlert(p){
+  let alerts=[];
+  if(p.temp_tomorrow>=37) alerts.push("🔥 Heatwave expected");
+  if(p.rain_tomorrow>=20) alerts.push("🌧 Heavy rainfall alert");
+  if(p.pressure_tomorrow<=999) alerts.push("🌀 Low pressure — storm risk");
+  if(p.humidity_tomorrow>=90) alerts.push("💧 Very high humidity");
+
+  return alerts;
+}
+
+/* ---------- Popup ---------- */
+function showPopup(dist, p){
+  const alerts = detectAlert(p);
+  const alertHTML = alerts.length
+    ? `<div style="color:#ff6b6b">${alerts.join("<br>")}</div>`
+    : `<div style="color:#10b981">No major alerts predicted.</div>`;
+
+  document.querySelector("#popTitle").innerHTML = `Tomorrow's Forecast — <b>${dist}</b>`;
+  document.querySelector("#popContent").innerHTML = `
+    🌡 <b>${p.temp_tomorrow}°C</b><br>
+    💧 <b>${p.humidity_tomorrow}%</b><br>
+    📉 <b>${p.pressure_tomorrow} hPa</b><br>
+    🌧 <b>${p.rain_tomorrow} mm</b><br><br>
+    ${alertHTML}
+  `;
+  document.querySelector("#popup").style.display="block";
+}
+function closePopup(){ document.querySelector("#popup").style.display="none"; }
+
+/* ---------- Predict Button Click ---------- */
+document.addEventListener("click", async (e)=>{
+  if(!e.target.classList.contains("predict")) return;
+
+  const dist=e.target.dataset.d;
+  const r=await fetch(`http://127.0.0.1:5005/predict?district=${dist}`);
+  const p=await r.json();
+
+  showPopup(dist,p);
+});
+
+/* ---------- Table ---------- */
+function buildTable(data){
+  const wrap=document.querySelector("#tableWrap");
+  wrap.innerHTML="";
+  data.forEach(d=>{
+    let badge = d.ml_anomaly ? "danger" : (d.temp_anomaly ? "warn":"good");
+    let text  = d.ml_anomaly ? "ML ANOMALY" : (d.temp_anomaly?"Z-WARN":"OK");
+
+    wrap.innerHTML += `
+      <div style="display:flex; justify-content:space-between; padding:8px; border-bottom:1px dashed #ffffff15;">
+        <div>
+          <b>${d.district}</b>
+          <div class="small">${d.timestamp}</div>
+        </div>
+
+        <div style="text-align:right;">
+          ${d.temp}°C <br>
+          <span class="badge ${badge}">${text}</span>
+        </div>
+      </div>
+    `;
+  });
+}
+
+/* ---------- Refresh ---------- */
+async function refresh(useExample=false){
+  document.querySelector("#refreshBtn").disabled=true;
+
+  let z = await loadZCSV();
+  let ml = await loadMLCSV();
+
+  if(!z) z = exampleData;
+  if(!ml) ml = [];
+
+  let merged = z.map(x=>{
+    let m=ml.find(i=>i.district===x.district);
+    if(m){ x.ml_anomaly=m.ml_anomaly; x.ml_score=m.ml_score; }
+    return x;
+  });
+
+  latestData=merged;
+
+  let sel=document.querySelector("#districtSelect");
+  sel.innerHTML="<option value='ALL'>All Districts</option>";
+  merged.forEach(d=>{
+    let o=document.createElement("option");
+    o.value=d.district;
+    o.textContent=d.district;
+    sel.appendChild(o);
+  });
+
+  buildCards(merged);
+  buildTable(merged);
+  buildTimeline(merged);
+
+  document.querySelector("#refreshBtn").disabled=false;
+}
+
+/* ---------- District Select ---------- */
+document.querySelector("#districtSelect").addEventListener("change", e=>{
+  buildTimeline(latestData, e.target.value);
+});
+
+/* ---------- Example Button ---------- */
+document.querySelector("#serveExampleBtn").addEventListener("click",()=> refresh(true));
+
+/* ---------- Initial Load ---------- */
+refresh(false);
+
+</script>
+</body>
+</html>
